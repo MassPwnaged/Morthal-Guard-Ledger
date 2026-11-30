@@ -252,12 +252,13 @@ async function handlePersonnel(env) {
         name: u.name,
         rankLabel: info.label,
         level: info.level,
+        order: info.order ?? 0,
         group: dividerFor(u).key,
         allTimeHours: totals[u.name] || 0,
         memberDays: daysSince(u.memberSince),
       };
     })
-    .sort((a, b) => b.level - a.level || a.name.localeCompare(b.name));
+    .sort((a, b) => b.level - a.level || b.order - a.order || a.name.localeCompare(b.name));
   const used = new Set(people.map((p) => p.group));
   const dividers = [...DIVIDERS, UNASSIGNED_DIVIDER].filter(
     (d) => d !== UNASSIGNED_DIVIDER || used.has(d.key),
