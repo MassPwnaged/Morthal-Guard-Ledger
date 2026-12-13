@@ -711,10 +711,11 @@ async function handleDeleteReport(request, env, session) {
   return json({ reports: reportsFor(session, reports) });
 }
 
-/** A person's clearance is their rank's level; globalAdmin sees everything. */
+/** A person's clearance is their rank's `clearance` if set, else its level; globalAdmin sees everything. */
 function viewerClearance(session) {
   if (permissionsForSession(session).includes("globalAdmin")) return Infinity;
-  return rankInfo(findUser(session.user)?.rank ?? session.rank).level;
+  const info = rankInfo(findUser(session.user)?.rank ?? session.rank);
+  return info.clearance ?? info.level;
 }
 
 /** Reports saved before clearance existed count as the lowest level. */
