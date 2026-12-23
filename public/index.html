@@ -164,7 +164,13 @@
         <input type="checkbox" id="show-archived-toggle">
         Show archived
       </label>
+      <form class="report-search" id="report-search-form" hidden>
+        <input type="search" id="report-search-input" placeholder="Search all reports&hellip;" maxlength="120" aria-label="Search all reports">
+        <button type="submit" class="btn-secondary" id="report-search-btn">Search</button>
+        <button type="button" class="btn-secondary" id="report-search-clear" hidden>Clear</button>
+      </form>
     </div>
+    <p class="note" id="report-search-status" hidden></p>
     <ul class="report-list" id="report-list"></ul>
     <p class="empty" id="report-list-empty" hidden>No reports yet.</p>
   </section>

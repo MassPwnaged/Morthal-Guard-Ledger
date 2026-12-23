@@ -100,6 +100,11 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
   const rfSector = document.getElementById("rf-sector");
   const rfSeverity = document.getElementById("rf-severity");
   const rfClearance = document.getElementById("rf-clearance");
+  const reportSearchForm = document.getElementById("report-search-form");
+  const reportSearchInput = document.getElementById("report-search-input");
+  const reportSearchClear = document.getElementById("report-search-clear");
+  const reportSearchStatus = document.getElementById("report-search-status");
+  let reportSearchResults = null; // null = not searching
   let clearanceLevels = [];
   let allClearanceLevels = [];
   const rfVictim = document.getElementById("rf-victim");
@@ -193,6 +198,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
       canDoReports = permissions.includes("canDoReports");
       canEditMotd = Boolean(data.canEditMotd);
       canManageAffairs = Boolean(data.canManageAffairs);
+      reportSearchForm.hidden = !permissions.includes("searchReports");
       clearanceLevels = data.clearanceLevels || [];
       allClearanceLevels = data.allClearanceLevels || [];
       // Without viewArchives the server already strips archived items; this
@@ -861,8 +867,42 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
     } catch {}
   }
 
+  reportSearchForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const q = reportSearchInput.value.trim();
+    if (q.length < 2) return;
+    try {
+      const response = await fetch("/api/reports/search?q=" + encodeURIComponent(q));
+      const data = await response.json();
+      if (!response.ok) { alert(data.error || "Search failed."); return; }
+      reportSearchResults = data.reports || [];
+      // Make sure results can be opened even if they weren't in the loaded list.
+      for (const r of reportSearchResults) {
+        if (!reports.some((x) => x.id === r.id)) reports.push(r);
+      }
+      reportSearchStatus.hidden = false;
+      reportSearchStatus.textContent = reportSearchResults.length +
+        (reportSearchResults.length === 1 ? " report" : " reports") + " matching \u201c" + data.query + "\u201d (archived included).";
+      reportSearchClear.hidden = false;
+      renderReportList();
+    } catch {
+      alert("Couldn't reach the server.");
+    }
+  });
+
+  function clearReportSearch() {
+    reportSearchResults = null;
+    reportSearchInput.value = "";
+    reportSearchStatus.hidden = true;
+    reportSearchClear.hidden = true;
+    renderReportList();
+  }
+  reportSearchClear.addEventListener("click", clearReportSearch);
+
   function renderReportList() {
-    const visible = reports.filter((r) => showArchived || !r.archived);
+    const visible = reportSearchResults
+      ? reportSearchResults
+      : reports.filter((r) => showArchived || !r.archived);
     reportList.innerHTML = "";
     if (!visible.length) {
       reportListEmpty.hidden = false;
@@ -1206,7 +1246,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
     detailArchiveBtn.textContent = report.archived ? "Unarchive" : "Archive";
     const isGlobalAdmin = permissions.includes("globalAdmin");
     detailEditBtn.hidden = report.reportingGuard !== me && !isGlobalAdmin;
-    detailDeleteBtn.hidden = !isGlobalAdmin;
+    detailDeleteBtn.hidden = !permissions.includes("deleteReports");
 
     renderNotes(report);
   }
@@ -1450,6 +1490,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
       const data = await response.json();
       if (response.ok) {
         reports = data.reports || reports;
+        if (reportSearchResults) reportSearchResults = reportSearchResults.filter((r) => reports.some((x) => x.id === r.id));
         renderReportList();
         loadUnreadReports();
         closeDetail();

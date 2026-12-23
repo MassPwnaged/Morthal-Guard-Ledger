@@ -121,6 +121,9 @@ export default {
     if (pathname === "/api/hours/recalculate-alltime" && request.method === "POST") {
       return handleRecalculateAlltime(env, session);
     }
+    if (pathname === "/api/reports/search" && request.method === "GET") {
+      return handleSearchReports(env, session, url.searchParams.get("q"));
+    }
     if (pathname === "/api/reports" && request.method === "GET") {
       return handleListReports(env, session);
     }
@@ -681,11 +684,41 @@ function isGlobalAdminSession(session) {
 }
 
 /**
- * Permanently removes a report. Global admins only. Logged to the Activity
+ * Keyword search across every report the person may read (clearance and
+ * archive rules apply, archived reports included when they have
+ * viewArchives). All words must match, in any field or note. Requires the
+ * searchReports permission. One KV read per search.
+ */
+async function handleSearchReports(env, session, rawQuery) {
+  const permissions = permissionsForSession(session);
+  if (!permissions.includes("canDoReports") || !permissions.includes("searchReports")) {
+    return json({ error: "You don't have permission to search reports" }, 403);
+  }
+  const words = String(rawQuery ?? "").toLowerCase().split(/\s+/).filter(Boolean).slice(0, 8);
+  if (!words.length || words.join("").length < 2) {
+    return json({ error: "Enter at least 2 characters to search" }, 400);
+  }
+  if (words.some((w) => w.length > 60)) return json({ error: "Search words are too long" }, 400);
+
+  const visible = reportsFor(session, await readReports(env));
+  const results = visible.filter((r) => {
+    const haystack = [
+      r.title, r.type, r.typeOther, r.date, r.location, r.sector, r.severity,
+      r.victim, r.perpetrator, r.description, r.actions, r.reportingGuard,
+      ...(Array.isArray(r.notes) ? r.notes.flatMap((n) => [n.text, n.author]) : []),
+    ].filter(Boolean).join("\n").toLowerCase();
+    return words.every((w) => haystack.includes(w));
+  });
+  return json({ reports: results, query: words.join(" ") });
+}
+
+/**
+ * Permanently removes a report. Requires the deleteReports permission (global
+ * admins have every permission), and only reports the person can see. Logged to the Activity
  * Log (one small write) since a deleted report can't be recovered.
  */
 async function handleDeleteReport(request, env, session) {
-  if (!isGlobalAdminSession(session)) {
+  if (!permissionsForSession(session).includes("deleteReports")) {
     return json({ error: "You don't have permission to do that" }, 403);
   }
   let id = "";
@@ -696,7 +729,7 @@ async function handleDeleteReport(request, env, session) {
   if (!id) return json({ error: "No report id given" }, 400);
 
   const reports = await readReports(env);
-  const index = reports.findIndex((r) => r.id === id);
+  const index = reports.findIndex((r) => r.id === id && canSeeReport(session, r));
   if (index === -1) return json({ error: "Report not found" }, 404);
 
   const [removed] = reports.splice(index, 1);
