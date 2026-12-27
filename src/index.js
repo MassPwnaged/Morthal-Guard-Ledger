@@ -1,4 +1,4 @@
-import { USERS, DIVIDERS, CLEARANCE_LEVELS, UNASSIGNED_DIVIDER, findUser, rankInfo, normalizeRankKey, effectivePermissions, dividerFor } from "../lib/users.js";
+import { USERS, DIVIDERS, CLEARANCE_LEVELS, UNASSIGNED_DIVIDER, findUser, rankInfo, normalizeRankKey, effectivePermissions, dividerFor, ICONS, iconsFor } from "../lib/users.js";
 import { DurableObject } from "cloudflare:workers";
 import {
   identify, createSession, verifySession,
@@ -257,6 +257,7 @@ async function handlePersonnel(env) {
         level: info.level,
         order: info.order ?? 0,
         group: dividerFor(u).key,
+        icons: iconsFor(u),
         allTimeHours: totals[u.name] || 0,
         memberDays: daysSince(u.memberSince),
       };
@@ -266,7 +267,9 @@ async function handlePersonnel(env) {
   const dividers = [...DIVIDERS, UNASSIGNED_DIVIDER].filter(
     (d) => d !== UNASSIGNED_DIVIDER || used.has(d.key),
   );
-  return json({ people, dividers });
+  const iconDefs = {};
+  for (const [key, def] of Object.entries(ICONS)) iconDefs[key] = { label: def.label, svg: def.svg };
+  return json({ people, dividers, iconDefs });
 }
 
 /* ---------- message of the day, backed by a single KV key ---------- */

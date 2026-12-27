@@ -12,6 +12,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
   let canManageAffairs = false;
   let entries = [];
   let personnel = [];
+  let iconDefs = {};
   let dividers = [];
   let currentWeekKey = null;
   let viewingWeekKey = null;
@@ -284,6 +285,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
       .then((r) => (r.ok ? r.json() : { people: [] }))
       .then((data) => {
         personnel = data.people || [];
+        iconDefs = data.iconDefs || {};
         dividers = Array.isArray(data.dividers) ? data.dividers : [];
         renderPersonnel();
         const previousValue = addHoursName.value;
@@ -505,6 +507,25 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
     return li;
   }
 
+  // Row of small silver badge icons (cuffs, etc.) for one person. Returns
+  // null when they have none, so callers can skip it.
+  function makeIconRow(person) {
+    const keys = (person.icons || []).filter((k) => iconDefs[k]);
+    if (!keys.length) return null;
+    const row = document.createElement("span");
+    row.className = "person-icons";
+    for (const key of keys) {
+      const def = iconDefs[key];
+      const badge = document.createElement("span");
+      badge.className = "person-icon";
+      badge.title = def.label;
+      badge.setAttribute("aria-label", def.label);
+      badge.innerHTML = '<svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + def.svg + "</svg>";
+      row.appendChild(badge);
+    }
+    return row;
+  }
+
   function buildPersonRow(person, onDuty) {
     const active = onDuty.get(person.name);
 
@@ -516,6 +537,8 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
     light.className = "status-light" + (active ? " on" : "");
     who.appendChild(light);
     who.appendChild(document.createTextNode(person.name));
+    const iconRow = makeIconRow(person);
+    if (iconRow) who.appendChild(iconRow);
     const tag = document.createElement("span");
     tag.className = "tag";
     tag.textContent = person.rankLabel;
@@ -2265,6 +2288,8 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
         li.appendChild(document.createTextNode(name));
         const info = personnel.find((p) => p.name === name);
         if (info) {
+          const iconRow = makeIconRow(info);
+          if (iconRow) li.appendChild(iconRow);
           const tag = document.createElement("span");
           tag.className = "tag";
           tag.textContent = info.rankLabel;
