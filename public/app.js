@@ -634,41 +634,45 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
     // Dividers and membership come from lib/users.js (DIVIDERS + each
     // user's `group`); the server sends them already ordered, and people
     // already sorted by rank level within each group.
-    // A divider with a `row` shares one line with the other dividers that have
-    // the same `row` (side by side); it is drawn once, where the first one sits.
+    // Dividers sharing a `row` (lib/users.js) are drawn together as columns, at
+    // the spot of the first one. Dividers sharing a `col` inside that row stack
+    // in one column. The grid collapses to a single column when space runs out.
+    const drawSection = (container, d, members) => {
+      container.appendChild(makeDividerLi(d.label));
+      for (const person of members) container.appendChild(buildPersonRow(person, onDuty));
+    };
     const drawnRows = new Set();
     for (const divider of dividers) {
       if (divider.row) {
         if (drawnRows.has(divider.row)) continue;
         drawnRows.add(divider.row);
-        const cols = dividers
+        const sections = dividers
           .filter((d) => d.row === divider.row)
-          .map((d) => ({ d, members: personnel.filter((p) => p.group === d.key) }))
-          .filter((c) => c.members.length);
-        if (cols.length > 1) {
+          .map((d) => ({ d, col: d.col ?? d.key, members: personnel.filter((p) => p.group === d.key) }))
+          .filter((s) => s.members.length);
+        const colKeys = [...new Set(sections.map((s) => s.col))];
+        if (colKeys.length > 1) {
           const wrap = document.createElement("li");
           wrap.className = "divider-pair";
           const grid = document.createElement("div");
           grid.className = "divider-pair-grid";
-          for (const c of cols) {
+          for (const ck of colKeys) {
             const colUl = document.createElement("ul");
             colUl.className = "divider-col";
-            colUl.appendChild(makeDividerLi(c.d.label));
-            for (const person of c.members) colUl.appendChild(buildPersonRow(person, onDuty));
+            for (const s of sections.filter((x) => x.col === ck)) drawSection(colUl, s.d, s.members);
             grid.appendChild(colUl);
           }
           wrap.appendChild(grid);
           personnelList.appendChild(wrap);
-          continue;
+        } else {
+          // Everyone in this row lands in a single column: just draw them normally.
+          for (const s of sections) drawSection(personnelList, s.d, s.members);
         }
-        // Only one of the paired dividers has anyone: fall through as a normal divider.
+        continue;
       }
       const members = personnel.filter((p) => p.group === divider.key);
       if (!members.length) continue;
-      personnelList.appendChild(makeDividerLi(divider.label));
-      for (const person of members) {
-        personnelList.appendChild(buildPersonRow(person, onDuty));
-      }
+      drawSection(personnelList, divider, members);
     }
   }
 

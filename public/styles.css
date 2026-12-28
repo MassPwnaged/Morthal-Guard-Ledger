@@ -287,16 +287,17 @@
   .personnel-list .alltime::before { content: "\00b7 "; }
   /* Dividers shown side by side (DIVIDERS `row` in lib/users.js) */
   .personnel-list li.divider-pair { display: block; padding: 0; border-bottom: none; }
-  .divider-pair-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 2rem; align-items: start; }
+  /* Columns appear only while each can be at least 20rem wide; otherwise they stack. */
+  .divider-pair-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); gap: 0 2rem; align-items: start; }
   .divider-col { list-style: none; margin: 0; padding: 0; min-width: 0; }
   .divider-col li.personnel-divider:first-child { padding-top: 1rem; }
   .divider-col li:not(.personnel-divider) { flex-wrap: wrap; row-gap: 0.2rem; padding: 0.55rem 0; }
   .divider-col li:not(.personnel-divider) .right {
-    flex: 0 0 100%; flex-direction: row; align-items: baseline; justify-content: space-between;
+    flex: 0 0 100%; flex-direction: row; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
     padding-left: 1.25rem; gap: 0.75rem;
   }
   .divider-col li:not(.personnel-divider) .right .top-line { gap: 0.4rem; }
-  @media (max-width: 760px) { .divider-pair-grid { grid-template-columns: 1fr; } }
+  .divider-col li:not(.personnel-divider) .who { flex-wrap: wrap; min-width: 0; row-gap: 0.2rem; }
   .personnel-list .member-since { font-size: 0.78rem; color: var(--muted); white-space: nowrap; }
 
   .week-bar { display: flex; align-items: baseline; gap: 1rem; margin-bottom: 1rem; flex-wrap: wrap; }
