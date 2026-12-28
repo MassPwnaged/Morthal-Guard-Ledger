@@ -1,4 +1,4 @@
-import { USERS, DIVIDERS, CLEARANCE_LEVELS, UNASSIGNED_DIVIDER, findUser, rankInfo, normalizeRankKey, effectivePermissions, dividerFor, ICONS, iconsFor } from "../lib/users.js";
+import { USERS, DIVIDERS, CLEARANCE_LEVELS, UNASSIGNED_DIVIDER, findUser, rankInfo, normalizeRankKey, effectivePermissions, dividerFor, ICONS, iconsFor, displayNameFor, displayNameMap } from "../lib/users.js";
 import { DurableObject } from "cloudflare:workers";
 import {
   identify, createSession, verifySession,
@@ -69,6 +69,8 @@ export default {
     if (pathname === "/api/me" && request.method === "GET") {
       return json({
         user: session.user,
+        displayName: displayNameFor(session.user),
+        displayNames: displayNameMap(),
         rank: session.rank,
         rankLabel: rankInfo(session.rank).label,
         permissions: permissionsForSession(session),
@@ -253,6 +255,7 @@ async function handlePersonnel(env) {
       const info = rankInfo(u.rank);
       return {
         name: u.name,
+        displayName: displayNameFor(u.name),
         rankLabel: info.label,
         level: info.level,
         order: info.order ?? 0,
@@ -262,7 +265,7 @@ async function handlePersonnel(env) {
         memberDays: daysSince(u.memberSince),
       };
     })
-    .sort((a, b) => b.level - a.level || b.order - a.order || a.name.localeCompare(b.name));
+    .sort((a, b) => b.level - a.level || b.order - a.order || a.displayName.localeCompare(b.displayName));
   const used = new Set(people.map((p) => p.group));
   const dividers = [...DIVIDERS, UNASSIGNED_DIVIDER].filter(
     (d) => d !== UNASSIGNED_DIVIDER || used.has(d.key),
@@ -707,8 +710,8 @@ async function handleSearchReports(env, session, rawQuery) {
   const results = visible.filter((r) => {
     const haystack = [
       r.title, r.type, r.typeOther, r.date, r.location, r.sector, r.severity,
-      r.victim, r.perpetrator, r.description, r.actions, r.reportingGuard,
-      ...(Array.isArray(r.notes) ? r.notes.flatMap((n) => [n.text, n.author]) : []),
+      r.victim, r.perpetrator, r.description, r.actions, r.reportingGuard, displayNameFor(r.reportingGuard),
+      ...(Array.isArray(r.notes) ? r.notes.flatMap((n) => [n.text, n.author, displayNameFor(n.author)]) : []),
     ].filter(Boolean).join("\n").toLowerCase();
     return words.every((w) => haystack.includes(w));
   });

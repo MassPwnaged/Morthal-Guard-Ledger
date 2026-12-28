@@ -13,6 +13,26 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
   let entries = [];
   let personnel = [];
   let iconDefs = {};
+
+  // Renamed people: stored name -> displayName. Everything is stored under
+  // the old name; these helpers only change what is shown.
+  let displayNames = {};
+  let dnPattern = null;
+  let dnPatternKey = "";
+  function dn(name) { return (name && displayNames[name]) || name; }
+  // For free text that may contain a stored name (Activity Log lines).
+  function dnText(text) {
+    if (!text) return text;
+    const keys = Object.keys(displayNames);
+    if (!keys.length) return text;
+    const key = keys.join("\u0000");
+    if (key !== dnPatternKey) {
+      const alts = keys.sort((a, b) => b.length - a.length).map((k) => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+      dnPattern = new RegExp("(?<![\\p{L}\\p{N}])(" + alts.join("|") + ")(?![\\p{L}\\p{N}])", "gu");
+      dnPatternKey = key;
+    }
+    return String(text).replace(dnPattern, (m) => displayNames[m] || m);
+  }
   let dividers = [];
   let currentWeekKey = null;
   let viewingWeekKey = null;
@@ -193,6 +213,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
     .then((r) => (r.ok ? r.json() : Promise.reject()))
     .then((data) => {
       me = data.user;
+      displayNames = data.displayNames || {};
       permissions = data.permissions || [];
       canViewAllHours = permissions.includes("viewAllHours");
       canManageClockins = permissions.includes("manageClockins");
@@ -210,7 +231,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
           if (label) label.style.display = "none";
         }
       }
-      whoami.innerHTML = "Signed in as <strong>" + escapeHtml(me) + "</strong>" +
+      whoami.innerHTML = "Signed in as <strong>" + escapeHtml(data.displayName || me) + "</strong>" +
         "<span class=\"tag\">" + escapeHtml(data.rankLabel) + "</span>";
       maintenanceSection.hidden = !canManageClockins;
       reportsNavBtn.hidden = !canDoReports;
@@ -220,10 +241,9 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
       newAffairBtn.hidden = !canManageAffairs;
       activityNavBtn.hidden = !data.canViewActivityLog;
       renderClock();
+      loadMotd();
     })
     .catch(() => { location.assign("/login.html"); });
-
-  loadMotd();
 
   function loadMotd() {
     return fetch("/api/motd")
@@ -233,7 +253,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
         homeHeading.textContent = hasCustom ? data.text : "Evening watch.";
         if (hasCustom && data.updatedBy) {
           motdMeta.hidden = false;
-          motdMeta.textContent = "Set by " + data.updatedBy +
+          motdMeta.textContent = "Set by " + dn(data.updatedBy) +
             (data.updatedAt ? " \u00b7 " + new Date(data.updatedAt).toLocaleString() : "");
         } else {
           motdMeta.hidden = true;
@@ -286,6 +306,9 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
       .then((data) => {
         personnel = data.people || [];
         iconDefs = data.iconDefs || {};
+        for (const person of personnel) {
+          if (person.displayName && person.displayName !== person.name) displayNames[person.name] = person.displayName;
+        }
         dividers = Array.isArray(data.dividers) ? data.dividers : [];
         renderPersonnel();
         const previousValue = addHoursName.value;
@@ -293,7 +316,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
         for (const person of personnel) {
           const opt = document.createElement("option");
           opt.value = person.name;
-          opt.textContent = person.name;
+          opt.textContent = dn(person.name);
           addHoursName.appendChild(opt);
         }
         if (previousValue && personnel.some((p) => p.name === previousValue)) {
@@ -382,7 +405,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
   });
 
   async function forceClockOut(name) {
-    if (!confirm("Clock out " + name + "? Their current session won't be added to today's hours.")) return;
+    if (!confirm("Clock out " + dn(name) + "? Their current session won't be added to today's hours.")) return;
     const seq = ++liveRequestSeq;
     try {
       const response = await fetch("/api/clock/force-out", {
@@ -464,7 +487,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
       const tr = document.createElement("tr");
 
       const nameTd = document.createElement("td");
-      nameTd.innerHTML = escapeHtml(entry.name) + "<span class=\"tag\">" + escapeHtml(entry.rankLabel) + "</span>";
+      nameTd.innerHTML = escapeHtml(dn(entry.name)) + "<span class=\"tag\">" + escapeHtml(entry.rankLabel) + "</span>";
 
       const timeTd = document.createElement("td");
       timeTd.className = "elapsed";
@@ -478,8 +501,8 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
         btn.type = "button";
         btn.className = "force-btn";
         btn.textContent = "\u00d7";
-        btn.title = "Force clock out " + entry.name;
-        btn.setAttribute("aria-label", "Force clock out " + entry.name);
+        btn.title = "Force clock out " + dn(entry.name);
+        btn.setAttribute("aria-label", "Force clock out " + dn(entry.name));
         btn.addEventListener("click", () => forceClockOut(entry.name));
         actionTd.appendChild(btn);
       }
@@ -537,7 +560,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
     const light = document.createElement("span");
     light.className = "status-light" + (active ? " on" : "");
     who.appendChild(light);
-    who.appendChild(document.createTextNode(person.name));
+    who.appendChild(document.createTextNode(dn(person.name)));
     const iconRow = makeIconRow(person);
     if (iconRow) who.appendChild(iconRow);
     const tag = document.createElement("span");
@@ -745,7 +768,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
   }
 
   async function clearDay(name, day) {
-    if (!confirm("Clear " + name + "'s " + day + " hours for the week of " + viewingWeekKey + "? This also removes it from their all-time total.")) return;
+    if (!confirm("Clear " + dn(name) + "'s " + day + " hours for the week of " + viewingWeekKey + "? This also removes it from their all-time total.")) return;
     try {
       const response = await fetch("/api/hours/clear", {
         method: "POST",
@@ -790,7 +813,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
     for (const person of data.people) {
       const tr = document.createElement("tr");
       const nameTd = document.createElement("td");
-      nameTd.innerHTML = escapeHtml(person.name) + "<span class=\"tag\">" + escapeHtml(person.rankLabel) + "</span>";
+      nameTd.innerHTML = escapeHtml(dn(person.name)) + "<span class=\"tag\">" + escapeHtml(person.rankLabel) + "</span>";
       tr.appendChild(nameTd);
 
       for (const day of DAYS) {
@@ -809,8 +832,8 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
           clearBtn.type = "button";
           clearBtn.className = "clear-day-btn";
           clearBtn.textContent = "\u00d7";
-          clearBtn.title = "Clear " + person.name + "'s " + day + " hours";
-          clearBtn.setAttribute("aria-label", "Clear " + person.name + "'s " + day + " hours");
+          clearBtn.title = "Clear " + dn(person.name) + "'s " + day + " hours";
+          clearBtn.setAttribute("aria-label", "Clear " + dn(person.name) + "'s " + day + " hours");
           clearBtn.addEventListener("click", () => clearDay(person.name, day));
           cell.appendChild(clearBtn);
         }
@@ -828,7 +851,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
       paidTd.className = "paid-cell";
       const paidInfo = paidMap[person.name];
       const paidTip = paidInfo
-        ? "Marked paid by " + paidInfo.by + " on " + new Date(paidInfo.at).toLocaleDateString()
+        ? "Marked paid by " + dn(paidInfo.by) + " on " + new Date(paidInfo.at).toLocaleDateString()
         : "";
       if (canMarkPaid) {
         const btn = document.createElement("button");
@@ -968,7 +991,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
       meta.className = "report-meta";
       const noteCount = Array.isArray(report.notes) ? report.notes.length : 0;
       const reportLevel = Number.isInteger(report.clearance) ? report.clearance : lowestClearance();
-      meta.textContent = "Filed by " + report.reportingGuard +
+      meta.textContent = "Filed by " + dn(report.reportingGuard) +
         (reportLevel > lowestClearance() ? " \u00b7 Clearance: " + clearanceLabel(reportLevel) : "") +
         (noteCount ? " \u00b7 " + noteCount + (noteCount === 1 ? " note" : " notes") : "");
       mainBlock.appendChild(meta);
@@ -1138,7 +1161,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 
       const meta = document.createElement("span");
       meta.className = "unread-report-meta";
-      meta.textContent = report.reportingGuard + " \u00b7 " + formatElapsed(Date.now() - report.createdAt) + " ago";
+      meta.textContent = dn(report.reportingGuard) + " \u00b7 " + formatElapsed(Date.now() - report.createdAt) + " ago";
       li.appendChild(meta);
 
       li.addEventListener("click", () => {
@@ -1194,13 +1217,13 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
       const left = document.createElement("span");
       const actor = document.createElement("span");
       actor.className = "activity-actor";
-      actor.textContent = event.actor;
+      actor.textContent = dnText(event.actor);
       left.appendChild(actor);
-      left.appendChild(document.createTextNode(" " + event.action + " "));
+      left.appendChild(document.createTextNode(" " + dnText(event.action) + " "));
       if (displaySubject) {
         const subject = document.createElement("span");
         subject.className = "activity-subject";
-        subject.textContent = displaySubject;
+        subject.textContent = dnText(displaySubject);
         left.appendChild(subject);
       }
       li.appendChild(left);
@@ -1234,14 +1257,14 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
     if (report.editedAt) {
       detailEditedNote.hidden = false;
       detailEditedNote.textContent = "Edited " +
-        (report.editedBy && report.editedBy !== report.reportingGuard ? "by " + report.editedBy + " " : "") +
+        (report.editedBy && report.editedBy !== report.reportingGuard ? "by " + dn(report.editedBy) + " " : "") +
         new Date(report.editedAt).toLocaleString();
     } else {
       detailEditedNote.hidden = true;
     }
 
     const fields = [
-      ["Reporting guard", report.reportingGuard + " (" + report.reportingRankLabel + ")"],
+      ["Reporting guard", dn(report.reportingGuard) + " (" + report.reportingRankLabel + ")"],
       ["Date", report.date],
       ["Location of event", report.location],
       ["Sector", report.sector || "\u2014"],
@@ -1297,7 +1320,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 
         const meta = document.createElement("div");
         meta.className = "note-meta";
-        let metaText = note.author + " (" + note.authorRankLabel + ") \u00b7 " +
+        let metaText = dn(note.author) + " (" + note.authorRankLabel + ") \u00b7 " +
           new Date(note.createdAt).toLocaleString();
         meta.textContent = metaText;
         if (note.editedAt) {
@@ -1450,7 +1473,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
       "Sector: " + (report.sector || "\u2014"),
       "Severity: " + (report.severity || "\u2014"),
       "Clearance: " + clearanceLabel(report.clearance),
-      "Filed by: " + report.reportingGuard + " (" + report.reportingRankLabel + ")",
+      "Filed by: " + dn(report.reportingGuard) + " (" + report.reportingRankLabel + ")",
       report.victim ? "Victim: " + report.victim : null,
       report.perpetrator ? "Perpetrator: " + report.perpetrator : null,
       "",
@@ -1460,7 +1483,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
       report.actions ? "Actions Taken:\n" + report.actions + "\n" : null,
       report.notes && report.notes.length ? "Notes:" : null,
       ...(report.notes || []).map((n) =>
-        "  - " + n.author + " (" + n.authorRankLabel + "): " + n.text
+        "  - " + dn(n.author) + " (" + n.authorRankLabel + "): " + n.text
       ),
     ].filter((line) => line !== null);
     return { title, text: lines.join("\n") };
@@ -1502,7 +1525,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
     const report = reports.find((r) => r.id === detailReportId);
     if (!report) return;
     const label = report.title && report.title.trim() ? report.title : report.type + " \u2014 " + report.location;
-    if (!confirm("Permanently delete \"" + label + "\" filed by " + report.reportingGuard + "? This can't be undone.")) return;
+    if (!confirm("Permanently delete \"" + label + "\" filed by " + dn(report.reportingGuard) + "? This can't be undone.")) return;
 
     detailDeleteBtn.disabled = true;
     try {
@@ -1630,7 +1653,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
       const meta = document.createElement("span");
       meta.className = "notice-card-meta";
       const noteCount = Array.isArray(notice.notes) ? notice.notes.length : 0;
-      meta.textContent = "Posted by " + notice.postedBy +
+      meta.textContent = "Posted by " + dn(notice.postedBy) +
         (noteCount ? " \u00b7 " + noteCount + (noteCount === 1 ? " note" : " notes") : "");
       footer.appendChild(meta);
 
@@ -1734,7 +1757,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
       noticeDetailEditedNote.hidden = true;
     }
 
-    noticeDetailPoster.textContent = notice.postedBy + " (" + notice.postedByRankLabel + ")";
+    noticeDetailPoster.textContent = dn(notice.postedBy) + " (" + notice.postedByRankLabel + ")";
     noticeDetailDate.textContent = new Date(notice.createdAt).toLocaleDateString();
     noticeDetailBody.innerHTML = renderNoticeMarkdown(notice.body);
 
@@ -1766,7 +1789,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 
         const meta = document.createElement("div");
         meta.className = "note-meta";
-        meta.textContent = note.author + " (" + note.authorRankLabel + ") \u00b7 " +
+        meta.textContent = dn(note.author) + " (" + note.authorRankLabel + ") \u00b7 " +
           new Date(note.createdAt).toLocaleString();
         if (note.editedAt) {
           const editedSpan = document.createElement("span");
@@ -2002,7 +2025,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
         for (const name of participants) {
           const pill = document.createElement("span");
           pill.className = "tag";
-          pill.textContent = name;
+          pill.textContent = dn(name);
           participantsRow.appendChild(pill);
         }
         card.appendChild(participantsRow);
@@ -2013,7 +2036,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
 
       const meta = document.createElement("span");
       meta.className = "affair-card-meta";
-      meta.textContent = "Opened by " + affair.createdBy;
+      meta.textContent = "Opened by " + dn(affair.createdBy);
       footer.appendChild(meta);
 
       const timer = document.createElement("span");
@@ -2115,7 +2138,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
       affairDetailEditedNote.hidden = true;
     }
 
-    affairDetailOpener.textContent = affair.createdBy + " (" + affair.createdByRankLabel + ")";
+    affairDetailOpener.textContent = dn(affair.createdBy) + " (" + affair.createdByRankLabel + ")";
     affairDetailDescription.textContent = affair.description;
 
     if (affair.finished) {
@@ -2141,7 +2164,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
         const li = document.createElement("li");
         li.className = "note-item";
         const info = personnel.find((p) => p.name === name);
-        li.textContent = info ? name + " (" + info.rankLabel + ")" : name;
+        li.textContent = info ? dn(name) + " (" + info.rankLabel + ")" : dn(name);
         affairParticipantList.appendChild(li);
       }
     }
@@ -2286,7 +2309,7 @@ const DAYS = ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"];
       guards.forEach((name) => {
         const li = document.createElement("li");
         li.className = "roster-row";
-        li.appendChild(document.createTextNode(name));
+        li.appendChild(document.createTextNode(dn(name)));
         const info = personnel.find((p) => p.name === name);
         if (info) {
           const iconRow = makeIconRow(info);
