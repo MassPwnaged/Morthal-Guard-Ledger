@@ -1,4 +1,4 @@
-import { USERS, DIVIDERS, CLEARANCE_LEVELS, UNASSIGNED_DIVIDER, findUser, rankInfo, normalizeRankKey, effectivePermissions, dividerFor, ICONS, iconsFor, displayNameFor, displayNameMap } from "../lib/users.js";
+import { USERS, DIVIDERS, CLEARANCE_LEVELS, UNASSIGNED_DIVIDER, findUser, rankInfo, normalizeRankKey, effectivePermissions, dividerFor, ICONS, iconsFor, hidesSpellBadges, displayNameFor, displayNameMap } from "../lib/users.js";
 import { DurableObject } from "cloudflare:workers";
 import {
   identify, createSession, verifySession,
@@ -88,7 +88,7 @@ export default {
       return handleSetMotd(request, env, session);
     }
     if (pathname === "/api/personnel" && request.method === "GET") {
-      return handlePersonnel(env);
+      return handlePersonnel(env, session);
     }
     if (pathname === "/api/clockins" && request.method === "GET") {
       return handleClockList(env);
@@ -248,7 +248,10 @@ function daysSince(dateString) {
  * passphrases. The base roster is static (no KV cost); all-time totals
  * cost one KV read.
  */
-async function handlePersonnel(env) {
+async function handlePersonnel(env, session) {
+  // Trainees get no spell badges at all (filtered here, so they never reach the browser).
+  const hideSpells = hidesSpellBadges(findUser(session.user));
+  const shownIcons = (u) => (hideSpells ? iconsFor(u).filter((k) => !ICONS[k]?.spell) : iconsFor(u));
   const totals = await readAlltimeTotals(env);
   const people = USERS
     .map((u) => {
@@ -260,7 +263,7 @@ async function handlePersonnel(env) {
         level: info.level,
         order: info.order ?? 0,
         group: dividerFor(u).key,
-        icons: iconsFor(u),
+        icons: shownIcons(u),
         allTimeHours: totals[u.name] || 0,
         memberDays: daysSince(u.memberSince),
       };
@@ -271,7 +274,10 @@ async function handlePersonnel(env) {
     (d) => d !== UNASSIGNED_DIVIDER || used.has(d.key),
   );
   const iconDefs = {};
-  for (const [key, def] of Object.entries(ICONS)) iconDefs[key] = { label: def.label, svg: def.svg };
+  for (const [key, def] of Object.entries(ICONS)) {
+    if (hideSpells && def.spell) continue;
+    iconDefs[key] = { label: def.label, svg: def.svg };
+  }
   return json({ people, dividers, iconDefs });
 }
 
